@@ -36,12 +36,8 @@ def _finger_extended(landmarks, tip_index: int, pip_index: int) -> bool:
     return landmarks[tip_index].y < landmarks[pip_index].y
 
 
-def _thumb_extended(landmarks, is_right_hand: bool) -> bool:
-    # Right hand: thumb tip is to the right of IP joint (higher X)
-    # Left hand: thumb tip is to the left of IP joint (lower X)
-    if is_right_hand:
-        return landmarks[_THUMB_TIP].x > landmarks[_THUMB_IP].x
-    return landmarks[_THUMB_TIP].x < landmarks[_THUMB_IP].x
+def _thumb_extended(landmarks) -> bool:
+    return landmarks[_THUMB_TIP].x > landmarks[_THUMB_IP].x
 
 
 def _pinch_distance(landmarks) -> float:
@@ -50,7 +46,7 @@ def _pinch_distance(landmarks) -> float:
     return math.hypot(delta_x, delta_y)
 
 
-def classify_gesture(landmarks, pinch_history, is_right_hand: bool = True):
+def classify_gesture(landmarks, pinch_history):
     raw_distance = _pinch_distance(landmarks)
     pinch_history.append(raw_distance)
     smoothed_distance = sum(pinch_history) / len(pinch_history)
@@ -58,7 +54,7 @@ def classify_gesture(landmarks, pinch_history, is_right_hand: bool = True):
     if raw_distance < config.PINCH_THRESHOLD:
         return "PINCH", smoothed_distance
 
-    thumb_up = _thumb_extended(landmarks, is_right_hand)
+    thumb_up = _thumb_extended(landmarks)
     index_up = _finger_extended(landmarks, _INDEX_TIP, _INDEX_PIP)
     middle_up = _finger_extended(landmarks, _MIDDLE_TIP, _MIDDLE_PIP)
     ring_up = _finger_extended(landmarks, _RING_TIP, _RING_PIP)
@@ -148,10 +144,7 @@ def run_detector(
             if result.hand_landmarks:
                 landmarks = result.hand_landmarks[0]
                 _draw_hand_landmarks(frame, landmarks)
-                # Handedness is from image perspective (mirrored), so "Left" = user's right hand
-                hand_label = result.handedness[0][0].category_name if result.handedness else "Left"
-                is_right_hand = (hand_label == "Left")
-                label, pinch_distance = classify_gesture(landmarks, pinch_history, is_right_hand)
+                label, pinch_distance = classify_gesture(landmarks, pinch_history)
 
             if label == last_label:
                 stability_counter = min(stability_counter + 1, config.STABILITY_FRAMES)
