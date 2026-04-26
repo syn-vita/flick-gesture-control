@@ -1,0 +1,8 @@
+opencv-python
+mediapipe
+pyautogui
+pycaw
+comtypes
+numpy
+pystray
+Pillow
