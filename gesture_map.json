@@ -1,0 +1,18 @@
+{
+  "THUMBS_UP": {
+    "action": "type_word",
+    "value": "proceed"
+  },
+  "CLOSED_FIST": {
+    "action": "mute_toggle"
+  },
+  "OPEN_PALM": {
+    "action": "nothing"
+  },
+  "PINCH": {
+    "action": "volume"
+  },
+  "UNKNOWN": {
+    "action": "nothing"
+  }
+}
