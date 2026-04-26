@@ -1,0 +1,140 @@
+from collections import deque
+from unittest.mock import MagicMock
+
+import config
+
+
+def make_landmark(x=0.5, y=0.5, z=0.0):
+    landmark = MagicMock()
+    landmark.x = x
+    landmark.y = y
+    landmark.z = z
+    return landmark
+
+
+def make_landmarks(overrides=None):
+    landmarks = [make_landmark() for _ in range(21)]
+    if overrides:
+        for index, (x, y) in overrides.items():
+            landmarks[index].x = x
+            landmarks[index].y = y
+    return landmarks
+
+
+def fresh_history():
+    return deque(maxlen=config.PINCH_SMOOTHING_WINDOW)
+
+
+WRIST = 0
+THUMB_CMC, THUMB_MCP, THUMB_IP, THUMB_TIP = 1, 2, 3, 4
+INDEX_MCP, INDEX_PIP, INDEX_DIP, INDEX_TIP = 5, 6, 7, 8
+MIDDLE_MCP, MIDDLE_PIP, MIDDLE_DIP, MIDDLE_TIP = 9, 10, 11, 12
+RING_MCP, RING_PIP, RING_DIP, RING_TIP = 13, 14, 15, 16
+PINKY_MCP, PINKY_PIP, PINKY_DIP, PINKY_TIP = 17, 18, 19, 20
+
+
+def test_open_palm():
+    from detector import classify_gesture
+
+    landmarks = make_landmarks(
+        {
+            INDEX_TIP: (0.5, 0.2),
+            INDEX_PIP: (0.5, 0.5),
+            MIDDLE_TIP: (0.5, 0.2),
+            MIDDLE_PIP: (0.5, 0.5),
+            RING_TIP: (0.5, 0.2),
+            RING_PIP: (0.5, 0.5),
+            PINKY_TIP: (0.5, 0.2),
+            PINKY_PIP: (0.5, 0.5),
+            THUMB_TIP: (0.9, 0.5),
+            THUMB_IP: (0.7, 0.5),
+        }
+    )
+    label, _ = classify_gesture(landmarks, fresh_history())
+    assert label == "OPEN_PALM"
+
+
+def test_closed_fist():
+    from detector import classify_gesture
+
+    landmarks = make_landmarks(
+        {
+            INDEX_TIP: (0.5, 0.8),
+            INDEX_PIP: (0.5, 0.5),
+            MIDDLE_TIP: (0.5, 0.8),
+            MIDDLE_PIP: (0.5, 0.5),
+            RING_TIP: (0.5, 0.8),
+            RING_PIP: (0.5, 0.5),
+            PINKY_TIP: (0.5, 0.8),
+            PINKY_PIP: (0.5, 0.5),
+            THUMB_TIP: (0.5, 0.5),
+            THUMB_IP: (0.7, 0.5),
+        }
+    )
+    label, _ = classify_gesture(landmarks, fresh_history())
+    assert label == "CLOSED_FIST"
+
+
+def test_thumbs_up():
+    from detector import classify_gesture
+
+    landmarks = make_landmarks(
+        {
+            INDEX_TIP: (0.5, 0.8),
+            INDEX_PIP: (0.5, 0.5),
+            MIDDLE_TIP: (0.5, 0.8),
+            MIDDLE_PIP: (0.5, 0.5),
+            RING_TIP: (0.5, 0.8),
+            RING_PIP: (0.5, 0.5),
+            PINKY_TIP: (0.5, 0.8),
+            PINKY_PIP: (0.5, 0.5),
+            THUMB_TIP: (0.9, 0.5),
+            THUMB_IP: (0.7, 0.5),
+        }
+    )
+    label, _ = classify_gesture(landmarks, fresh_history())
+    assert label == "THUMBS_UP"
+
+
+def test_pinch_detected_first():
+    from detector import classify_gesture
+
+    landmarks = make_landmarks(
+        {
+            THUMB_TIP: (0.5, 0.5),
+            INDEX_TIP: (0.502, 0.5),
+            INDEX_PIP: (0.5, 0.5),
+            MIDDLE_TIP: (0.5, 0.2),
+            MIDDLE_PIP: (0.5, 0.5),
+            RING_TIP: (0.5, 0.2),
+            RING_PIP: (0.5, 0.5),
+            PINKY_TIP: (0.5, 0.2),
+            PINKY_PIP: (0.5, 0.5),
+        }
+    )
+    label, distance = classify_gesture(landmarks, fresh_history())
+    assert label == "PINCH"
+    assert distance < config.PINCH_THRESHOLD
+
+
+def test_pinch_distance_smoothed():
+    from detector import classify_gesture
+
+    history = fresh_history()
+    landmarks = make_landmarks(
+        {
+            THUMB_TIP: (0.5, 0.5),
+            INDEX_TIP: (0.502, 0.5),
+            INDEX_PIP: (0.5, 0.5),
+            MIDDLE_TIP: (0.5, 0.8),
+            MIDDLE_PIP: (0.5, 0.5),
+            RING_TIP: (0.5, 0.8),
+            RING_PIP: (0.5, 0.5),
+            PINKY_TIP: (0.5, 0.8),
+            PINKY_PIP: (0.5, 0.5),
+        }
+    )
+    for _ in range(5):
+        label, distance = classify_gesture(landmarks, history)
+    assert label == "PINCH"
+    assert isinstance(distance, float)
