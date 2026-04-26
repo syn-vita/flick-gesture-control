@@ -34,7 +34,7 @@ class ActionDispatcher:
     def _write_defaults(self) -> None:
         try:
             with open(self.map_path, "w", encoding="utf-8") as map_file:
-                json.dump(config.DEFAULT_GESTURE_MAP, map_file, indent=2)
+                json.dump(config.DEFAULT_GESTURE_MAP, map_file, indent=config.JSON_INDENT)
         except OSError as error:
             logger.error("Could not write default gesture_map.json: %s", error)
 
@@ -68,7 +68,10 @@ class ActionDispatcher:
         if action == "nothing":
             return False
         if action == "type_word":
-            pyautogui.typewrite(entry.get("value", ""), interval=0.05)
+            pyautogui.typewrite(
+                entry.get("value", ""),
+                interval=config.TYPEWRITE_INTERVAL_SECONDS,
+            )
             pyautogui.press("enter")
             return True
         if action == "mute_toggle":
@@ -89,14 +92,14 @@ class ActionDispatcher:
         if action == "volume":
             self._set_volume(normalized)
         elif action == "scroll":
-            pyautogui.scroll(int((normalized - 0.5) * 20))
+            pyautogui.scroll(int((normalized - 0.5) * config.SCROLL_DELTA_SCALE))
         elif action == "brightness":
             logger.warning("Brightness control not yet implemented")
 
     def _normalize_pinch(self, distance: float) -> float:
         ratio = (distance - config.PINCH_THRESHOLD) / max(
             self.pinch_baseline - config.PINCH_THRESHOLD,
-            0.001,
+            config.PINCH_NORMALIZE_MIN_DENOMINATOR,
         )
         return max(0.0, min(1.0, ratio))
 
@@ -125,6 +128,6 @@ class ActionDispatcher:
         if self._volume_interface is None:
             return 0
         try:
-            return int(self._volume_interface.GetMasterVolumeLevelScalar() * 100)
+            return int(self._volume_interface.GetMasterVolumeLevelScalar() * config.PERCENT_SCALE)
         except Exception:
             return 0

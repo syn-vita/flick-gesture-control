@@ -17,7 +17,11 @@ GESTURE_MAP_PATH = "gesture_map.json"
 
 
 def _make_icon(enabled: bool) -> Image.Image:
-    icon = Image.new("RGBA", (config.TRAY_ICON_SIZE, config.TRAY_ICON_SIZE), (0, 0, 0, 0))
+    icon = Image.new(
+        "RGBA",
+        (config.TRAY_ICON_SIZE, config.TRAY_ICON_SIZE),
+        config.TRAY_ICON_TRANSPARENT_COLOR,
+    )
     draw = ImageDraw.Draw(icon)
     color = config.TRAY_ICON_ENABLED_COLOR if enabled else config.TRAY_ICON_DISABLED_COLOR
     size = config.TRAY_ICON_SIZE - config.TRAY_ICON_MARGIN
@@ -47,7 +51,7 @@ class GestureApp:
 
     def _save_map(self, gesture_map: dict) -> None:
         with open(GESTURE_MAP_PATH, "w", encoding="utf-8") as map_file:
-            json.dump(gesture_map, map_file, indent=2)
+            json.dump(gesture_map, map_file, indent=config.JSON_INDENT)
 
     def _current_action(self, gesture: str) -> str:
         return self._load_map().get(gesture, {}).get("action", "nothing")

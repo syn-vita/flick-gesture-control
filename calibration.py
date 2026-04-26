@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -34,21 +35,23 @@ def run_calibration() -> float:
     root.title("Calibration")
     root.resizable(False, False)
 
-    tk.Label(root, text="Hold your open hand in front of the camera").pack(pady=8)
+    tk.Label(root, text="Hold your open hand in front of the camera").pack(
+        pady=config.CALIBRATION_TITLE_PADY
+    )
 
     camera_label = tk.Label(root)
     camera_label.pack()
 
     status_var = tk.StringVar(value="Sampling...")
-    tk.Label(root, textvariable=status_var).pack(pady=4)
+    tk.Label(root, textvariable=status_var).pack(pady=config.CALIBRATION_STATUS_PADY)
 
     progress_var = tk.DoubleVar(value=0.0)
     ttk.Progressbar(
         root,
         variable=progress_var,
-        maximum=100.0,
+        maximum=config.PERCENT_SCALE,
         length=config.CALIBRATION_PROGRESS_LENGTH,
-    ).pack(pady=8)
+    ).pack(pady=config.CALIBRATION_TITLE_PADY)
 
     samples = []
     start_time = time.time()
@@ -79,7 +82,10 @@ def run_calibration() -> float:
             return
 
         elapsed = time.time() - start_time
-        progress = min((elapsed / config.CALIBRATION_DURATION_SECONDS) * 100.0, 100.0)
+        progress = min(
+            (elapsed / config.CALIBRATION_DURATION_SECONDS) * config.PERCENT_SCALE,
+            config.PERCENT_SCALE,
+        )
         progress_var.set(progress)
 
         ok, frame = capture.read()
@@ -133,4 +139,4 @@ def _thumb_index_distance(landmarks, mp_hands) -> float:
     index_tip = landmarks[mp_hands.HandLandmark.INDEX_FINGER_TIP]
     delta_x = thumb_tip.x - index_tip.x
     delta_y = thumb_tip.y - index_tip.y
-    return ((delta_x * delta_x) + (delta_y * delta_y)) ** 0.5
+    return math.hypot(delta_x, delta_y)

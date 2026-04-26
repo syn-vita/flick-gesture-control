@@ -33,7 +33,7 @@ def _thumb_extended(landmarks) -> bool:
 def _pinch_distance(landmarks) -> float:
     delta_x = landmarks[_THUMB_TIP].x - landmarks[_INDEX_TIP].x
     delta_y = landmarks[_THUMB_TIP].y - landmarks[_INDEX_TIP].y
-    return math.sqrt((delta_x * delta_x) + (delta_y * delta_y))
+    return math.hypot(delta_x, delta_y)
 
 
 def classify_gesture(landmarks, pinch_history):
@@ -149,10 +149,10 @@ def _draw_overlay(frame, label: str, stability_counter: int, dispatcher) -> None
         (panel_x, panel_y),
         (
             panel_x + label_width + config.OVERLAY_PANEL_PADDING,
-            panel_y + label_height + (config.OVERLAY_PANEL_PADDING + 4),
+            panel_y + label_height + (config.OVERLAY_PANEL_PADDING + config.OVERLAY_PANEL_EXTRA_HEIGHT),
         ),
         config.OVERLAY_COLOR_BLACK,
-        -1,
+        config.DRAW_FILLED,
     )
     cv2.putText(
         frame,
