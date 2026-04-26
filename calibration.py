@@ -12,6 +12,16 @@ import config
 
 logger = logging.getLogger(__name__)
 
+_HandLandmarker = mp.tasks.vision.HandLandmarker
+_HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
+_VisionRunningMode = mp.tasks.vision.RunningMode
+_BaseOptions = mp.tasks.BaseOptions
+_mp_image = mp.Image
+_mp_image_format = mp.ImageFormat
+
+_THUMB_TIP = 4
+_INDEX_TIP = 8
+
 
 def run_calibration() -> float:
     """
@@ -23,13 +33,18 @@ def run_calibration() -> float:
         _show_camera_error()
         return config.PINCH_THRESHOLD
 
-    mp_hands = mp.solutions.hands
-    drawing_utils = mp.solutions.drawing_utils
-    hands = mp_hands.Hands(
-        static_image_mode=False,
-        max_num_hands=config.CALIBRATION_MAX_HANDS,
-        min_detection_confidence=config.CALIBRATION_MIN_DETECTION_CONFIDENCE,
-    )
+    try:
+        options = _HandLandmarkerOptions(
+            base_options=_BaseOptions(model_asset_path=config.HAND_LANDMARKER_MODEL_PATH),
+            running_mode=_VisionRunningMode.VIDEO,
+            num_hands=config.CALIBRATION_MAX_HANDS,
+            min_hand_detection_confidence=config.CALIBRATION_MIN_DETECTION_CONFIDENCE,
+        )
+        landmarker = _HandLandmarker.create_from_options(options)
+    except Exception as e:
+        logger.error("Failed to create HandLandmarker for calibration: %s", e)
+        capture.release()
+        return config.PINCH_THRESHOLD
 
     root = tk.Tk()
     root.title("Calibration")
@@ -62,7 +77,7 @@ def run_calibration() -> float:
             return
         finished["done"] = True
         capture.release()
-        hands.close()
+        landmarker.close()
         root.destroy()
 
     def finish():
@@ -100,12 +115,14 @@ def run_calibration() -> float:
             (config.CALIBRATION_WINDOW_WIDTH, config.CALIBRATION_WINDOW_HEIGHT),
         )
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        results = hands.process(frame_rgb)
+        mp_img = _mp_image(image_format=_mp_image_format.SRGB, data=frame_rgb)
+        timestamp_ms = int(time.time() * 1000)
+        result = landmarker.detect_for_video(mp_img, timestamp_ms)
 
-        if results.multi_hand_landmarks:
-            hand_landmarks = results.multi_hand_landmarks[0]
-            drawing_utils.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
-            samples.append(_thumb_index_distance(hand_landmarks.landmark, mp_hands))
+        if result.hand_landmarks:
+            landmarks = result.hand_landmarks[0]
+            _draw_hand_landmarks(frame, landmarks)
+            samples.append(_thumb_index_distance(landmarks))
             status_var.set(f"Sampling hand distance... {elapsed:.1f}s")
         else:
             status_var.set("No hand detected yet")
@@ -134,9 +151,24 @@ def _show_camera_error() -> None:
     error_root.destroy()
 
 
-def _thumb_index_distance(landmarks, mp_hands) -> float:
-    thumb_tip = landmarks[mp_hands.HandLandmark.THUMB_TIP]
-    index_tip = landmarks[mp_hands.HandLandmark.INDEX_FINGER_TIP]
-    delta_x = thumb_tip.x - index_tip.x
-    delta_y = thumb_tip.y - index_tip.y
-    return math.hypot(delta_x, delta_y)
+def _thumb_index_distance(landmarks) -> float:
+    thumb_tip = landmarks[_THUMB_TIP]
+    index_tip = landmarks[_INDEX_TIP]
+    return math.hypot(thumb_tip.x - index_tip.x, thumb_tip.y - index_tip.y)
+
+
+def _draw_hand_landmarks(frame, landmarks) -> None:
+    h, w = frame.shape[:2]
+    connections = mp.tasks.vision.HandLandmarksConnections.HAND_CONNECTIONS
+    for conn in connections:
+        start = landmarks[conn.start]
+        end = landmarks[conn.end]
+        cv2.line(
+            frame,
+            (int(start.x * w), int(start.y * h)),
+            (int(end.x * w), int(end.y * h)),
+            (255, 255, 255),
+            1,
+        )
+    for lm in landmarks:
+        cv2.circle(frame, (int(lm.x * w), int(lm.y * h)), 3, (0, 255, 0), 2)

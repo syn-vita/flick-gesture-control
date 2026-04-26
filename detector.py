@@ -1,5 +1,6 @@
 import math
 import threading
+import time
 from collections import deque
 import logging
 
@@ -20,6 +21,15 @@ _RING_TIP = 16
 _RING_PIP = 14
 _PINKY_TIP = 20
 _PINKY_PIP = 18
+
+_HandLandmarker = mp.tasks.vision.HandLandmarker
+_HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
+_HandLandmarksConnections = mp.tasks.vision.HandLandmarksConnections
+_VisionRunningMode = mp.tasks.vision.RunningMode
+_BaseOptions = mp.tasks.BaseOptions
+_DrawingSpec = mp.tasks.vision.drawing_utils.DrawingSpec
+_mp_image = mp.Image
+_mp_image_format = mp.ImageFormat
 
 
 def _finger_extended(landmarks, tip_index: int, pip_index: int) -> bool:
@@ -61,6 +71,34 @@ def classify_gesture(landmarks, pinch_history):
     return "UNKNOWN", smoothed_distance
 
 
+def _build_landmarker(running_mode):
+    options = _HandLandmarkerOptions(
+        base_options=_BaseOptions(model_asset_path=config.HAND_LANDMARKER_MODEL_PATH),
+        running_mode=running_mode,
+        num_hands=config.DETECTOR_MAX_HANDS,
+        min_hand_detection_confidence=config.DETECTOR_MIN_DETECTION_CONFIDENCE,
+        min_hand_presence_confidence=config.DETECTOR_MIN_TRACKING_CONFIDENCE,
+        min_tracking_confidence=config.DETECTOR_MIN_TRACKING_CONFIDENCE,
+    )
+    return _HandLandmarker.create_from_options(options)
+
+
+def _draw_hand_landmarks(frame, landmarks):
+    h, w = frame.shape[:2]
+    connections = _HandLandmarksConnections.HAND_CONNECTIONS
+    landmark_spec = _DrawingSpec(color=(0, 255, 0), thickness=2, circle_radius=3)
+    connection_spec = _DrawingSpec(color=(255, 255, 255), thickness=1)
+    for conn in connections:
+        start = landmarks[conn.start]
+        end = landmarks[conn.end]
+        sx, sy = int(start.x * w), int(start.y * h)
+        ex, ey = int(end.x * w), int(end.y * h)
+        cv2.line(frame, (sx, sy), (ex, ey), connection_spec.color, connection_spec.thickness)
+    for lm in landmarks:
+        cx, cy = int(lm.x * w), int(lm.y * h)
+        cv2.circle(frame, (cx, cy), landmark_spec.circle_radius, landmark_spec.color, landmark_spec.thickness)
+
+
 def run_detector(
     stop_event: threading.Event,
     show_event: threading.Event,
@@ -68,20 +106,19 @@ def run_detector(
     pinch_baseline: float = None,
 ):
     _ = pinch_baseline
-    mp_hands = mp.solutions.hands
-    drawing_utils = mp.solutions.drawing_utils
-    hands = mp_hands.Hands(
-        static_image_mode=False,
-        max_num_hands=config.DETECTOR_MAX_HANDS,
-        min_detection_confidence=config.DETECTOR_MIN_DETECTION_CONFIDENCE,
-        min_tracking_confidence=config.DETECTOR_MIN_TRACKING_CONFIDENCE,
-    )
+
+    try:
+        landmarker = _build_landmarker(_VisionRunningMode.VIDEO)
+    except Exception as e:
+        logger.error("Failed to create HandLandmarker: %s", e)
+        stop_event.set()
+        return
 
     capture = cv2.VideoCapture(config.CAMERA_INDEX)
     if not capture.isOpened():
         logger.error("Cannot open camera index %d", config.CAMERA_INDEX)
         stop_event.set()
-        hands.close()
+        landmarker.close()
         return
 
     pinch_history = deque(maxlen=config.PINCH_SMOOTHING_WINDOW)
@@ -98,12 +135,14 @@ def run_detector(
             label = "UNKNOWN"
             pinch_distance = 0.0
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            results = hands.process(frame_rgb)
+            mp_img = _mp_image(image_format=_mp_image_format.SRGB, data=frame_rgb)
+            timestamp_ms = int(time.time() * 1000)
+            result = landmarker.detect_for_video(mp_img, timestamp_ms)
 
-            if results.multi_hand_landmarks:
-                for hand_landmarks in results.multi_hand_landmarks:
-                    drawing_utils.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
-                    label, pinch_distance = classify_gesture(hand_landmarks.landmark, pinch_history)
+            if result.hand_landmarks:
+                landmarks = result.hand_landmarks[0]
+                _draw_hand_landmarks(frame, landmarks)
+                label, pinch_distance = classify_gesture(landmarks, pinch_history)
 
             if label == last_label:
                 stability_counter = min(stability_counter + 1, config.STABILITY_FRAMES)
@@ -128,7 +167,7 @@ def run_detector(
     finally:
         capture.release()
         cv2.destroyAllWindows()
-        hands.close()
+        landmarker.close()
         logger.debug("Detector loop stopped")
 
 
@@ -157,10 +196,7 @@ def _draw_overlay(frame, label: str, stability_counter: int, dispatcher) -> None
     cv2.putText(
         frame,
         label,
-        (
-            panel_text_x,
-            panel_y + label_height + (config.OVERLAY_PANEL_PADDING // 2),
-        ),
+        (panel_text_x, panel_y + label_height + (config.OVERLAY_PANEL_PADDING // 2)),
         cv2.FONT_HERSHEY_SIMPLEX,
         config.OVERLAY_TEXT_SCALE_LARGE,
         config.OVERLAY_COLOR_WHITE,

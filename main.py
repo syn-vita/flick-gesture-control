@@ -96,15 +96,14 @@ class GestureApp:
 
         items = [
             pystray.MenuItem(
-                lambda item: "Disable" if self._enabled else "Enable",
+                "Disable" if self._enabled else "Enable",
                 self._toggle_enabled,
-                default=True,
             )
         ]
         if self._enabled:
             items.append(
                 pystray.MenuItem(
-                    lambda item: "Hide Camera" if self._show_event.is_set() else "Show Camera",
+                    "Hide Camera" if self._show_event.is_set() else "Show Camera",
                     self._toggle_camera,
                 )
             )
