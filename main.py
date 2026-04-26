@@ -189,6 +189,13 @@ class GestureApp:
             daemon=True,
         )
         self._detector_thread.start()
+        self._detector_thread.join(timeout=config.DETECTOR_STARTUP_CHECK_SECONDS)
+        if self._stop_event.is_set() and not self._detector_thread.is_alive():
+            logger.error("Detector stopped during startup")
+            self._detector_thread = None
+            self._dispatcher = None
+            self._show_event.clear()
+            self._enabled = False
         self._update_icon()
 
     def _disable(self):
