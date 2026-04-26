@@ -1,12 +1,9 @@
 import logging
 import math
 import time
-import tkinter as tk
-from tkinter import messagebox, ttk
 
 import cv2
 import mediapipe as mp
-from PIL import Image, ImageTk
 
 import config
 
@@ -22,16 +19,22 @@ _mp_image_format = mp.ImageFormat
 _THUMB_TIP = 4
 _INDEX_TIP = 8
 
+_WINDOW_NAME = "Calibration — Hold open hand in front of camera"
+
 
 def run_calibration() -> float:
     """
-    Open a calibration window, sample thumb-index distance, and return
-    the average baseline distance for later pinch normalization.
+    Open an OpenCV calibration window, sample thumb-index distance for
+    CALIBRATION_DURATION_SECONDS, and return the average as pinch_baseline.
+    Returns PINCH_THRESHOLD on failure.
+    Safe to call from any thread — uses only OpenCV, no Tkinter.
     """
     capture = cv2.VideoCapture(config.CAMERA_INDEX)
     if not capture.isOpened():
-        _show_camera_error()
+        logger.error("Calibration: cannot open camera %d", config.CAMERA_INDEX)
         return config.PINCH_THRESHOLD
+    capture.set(cv2.CAP_PROP_FRAME_WIDTH, config.CAMERA_WIDTH)
+    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, config.CAMERA_HEIGHT)
 
     try:
         options = _HandLandmarkerOptions(
@@ -42,113 +45,54 @@ def run_calibration() -> float:
         )
         landmarker = _HandLandmarker.create_from_options(options)
     except Exception as e:
-        logger.error("Failed to create HandLandmarker for calibration: %s", e)
+        logger.error("Calibration: failed to create HandLandmarker: %s", e)
         capture.release()
         return config.PINCH_THRESHOLD
 
-    root = tk.Tk()
-    root.title("Calibration")
-    root.resizable(False, False)
-
-    tk.Label(root, text="Hold your open hand in front of the camera").pack(
-        pady=config.CALIBRATION_TITLE_PADY
-    )
-
-    camera_label = tk.Label(root)
-    camera_label.pack()
-
-    status_var = tk.StringVar(value="Sampling...")
-    tk.Label(root, textvariable=status_var).pack(pady=config.CALIBRATION_STATUS_PADY)
-
-    progress_var = tk.DoubleVar(value=0.0)
-    ttk.Progressbar(
-        root,
-        variable=progress_var,
-        maximum=config.PERCENT_SCALE,
-        length=config.CALIBRATION_PROGRESS_LENGTH,
-    ).pack(pady=config.CALIBRATION_TITLE_PADY)
-
     samples = []
     start_time = time.time()
-    finished = {"done": False}
 
-    def cleanup():
-        if finished["done"]:
-            return
-        finished["done"] = True
+    try:
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                logger.warning("Calibration: frame read failed, skipping")
+                continue
+
+            elapsed = time.time() - start_time
+            remaining = max(0.0, config.CALIBRATION_DURATION_SECONDS - elapsed)
+
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            mp_img = _mp_image(image_format=_mp_image_format.SRGB, data=frame_rgb)
+            timestamp_ms = int(time.time() * 1000)
+            result = landmarker.detect_for_video(mp_img, timestamp_ms)
+
+            if result.hand_landmarks:
+                landmarks = result.hand_landmarks[0]
+                _draw_hand_landmarks(frame, landmarks)
+                samples.append(_thumb_index_distance(landmarks))
+                status = f"Sampling... {remaining:.1f}s remaining"
+            else:
+                status = f"No hand detected — {remaining:.1f}s remaining"
+
+            _draw_calibration_overlay(frame, status, elapsed)
+            cv2.imshow(_WINDOW_NAME, frame)
+            cv2.waitKey(config.CALIBRATION_FRAME_DELAY_MS)
+
+            if elapsed >= config.CALIBRATION_DURATION_SECONDS:
+                break
+    finally:
         capture.release()
         landmarker.close()
-        root.destroy()
+        cv2.destroyWindow(_WINDOW_NAME)
 
-    def finish():
-        elapsed = time.time() - start_time
-        if samples:
-            baseline = sum(samples) / len(samples)
-            logger.debug("Calibration collected %d samples", len(samples))
-        else:
-            baseline = config.PINCH_THRESHOLD
-            logger.warning("Calibration finished without samples, using fallback threshold")
-        status_var.set(f"Done in {elapsed:.1f}s")
-        root.after(config.CALIBRATION_FRAME_DELAY_MS, cleanup)
-        root.baseline = baseline
+    if samples:
+        baseline = sum(samples) / len(samples)
+        logger.debug("Calibration: %d samples, baseline=%.4f", len(samples), baseline)
+        return baseline
 
-    def update_frame():
-        if finished["done"]:
-            return
-
-        elapsed = time.time() - start_time
-        progress = min(
-            (elapsed / config.CALIBRATION_DURATION_SECONDS) * config.PERCENT_SCALE,
-            config.PERCENT_SCALE,
-        )
-        progress_var.set(progress)
-
-        ok, frame = capture.read()
-        if not ok:
-            logger.warning("Calibration frame capture failed")
-            status_var.set("Camera read failed, retrying...")
-            root.after(config.CALIBRATION_FRAME_DELAY_MS, update_frame)
-            return
-
-        frame = cv2.resize(
-            frame,
-            (config.CALIBRATION_WINDOW_WIDTH, config.CALIBRATION_WINDOW_HEIGHT),
-        )
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        mp_img = _mp_image(image_format=_mp_image_format.SRGB, data=frame_rgb)
-        timestamp_ms = int(time.time() * 1000)
-        result = landmarker.detect_for_video(mp_img, timestamp_ms)
-
-        if result.hand_landmarks:
-            landmarks = result.hand_landmarks[0]
-            _draw_hand_landmarks(frame, landmarks)
-            samples.append(_thumb_index_distance(landmarks))
-            status_var.set(f"Sampling hand distance... {elapsed:.1f}s")
-        else:
-            status_var.set("No hand detected yet")
-
-        image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-        photo = ImageTk.PhotoImage(image=image)
-        camera_label.configure(image=photo)
-        camera_label.image = photo
-
-        if elapsed >= config.CALIBRATION_DURATION_SECONDS:
-            finish()
-            return
-        root.after(config.CALIBRATION_FRAME_DELAY_MS, update_frame)
-
-    root.baseline = config.PINCH_THRESHOLD
-    root.protocol("WM_DELETE_WINDOW", cleanup)
-    root.after(config.CALIBRATION_FRAME_DELAY_MS, update_frame)
-    root.mainloop()
-    return root.baseline
-
-
-def _show_camera_error() -> None:
-    error_root = tk.Tk()
-    error_root.withdraw()
-    messagebox.showerror("Camera Error", "Camera unavailable, skipping calibration.", parent=error_root)
-    error_root.destroy()
+    logger.warning("Calibration: no samples collected, using fallback threshold")
+    return config.PINCH_THRESHOLD
 
 
 def _thumb_index_distance(landmarks) -> float:
@@ -172,3 +116,15 @@ def _draw_hand_landmarks(frame, landmarks) -> None:
         )
     for lm in landmarks:
         cv2.circle(frame, (int(lm.x * w), int(lm.y * h)), 3, (0, 255, 0), 2)
+
+
+def _draw_calibration_overlay(frame, status: str, elapsed: float) -> None:
+    h, w = frame.shape[:2]
+    pct = min(elapsed / config.CALIBRATION_DURATION_SECONDS, 1.0)
+    bar_w = int(w * pct)
+
+    cv2.rectangle(frame, (0, h - 16), (w, h), (40, 40, 40), -1)
+    cv2.rectangle(frame, (0, h - 16), (bar_w, h), (0, 200, 0), -1)
+
+    cv2.rectangle(frame, (0, 0), (w, 32), (0, 0, 0), -1)
+    cv2.putText(frame, status, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 1)

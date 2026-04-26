@@ -40,12 +40,9 @@ class ActionDispatcher:
 
     def _init_audio(self) -> None:
         try:
-            from comtypes import CLSCTX_ALL
-            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-
-            devices = AudioUtilities.GetSpeakers()
-            interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-            self._volume_interface = interface.QueryInterface(IAudioEndpointVolume)
+            from pycaw.pycaw import AudioUtilities
+            speakers = AudioUtilities.GetSpeakers()
+            self._volume_interface = speakers.EndpointVolume
         except Exception as error:
             logger.warning("pycaw unavailable: %s", error)
 
