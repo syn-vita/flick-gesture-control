@@ -72,11 +72,23 @@ class GestureApp:
             self._update_icon()
 
         def action_items(gesture: str, actions: list[str]):
+            def make_action_handler(selected_action: str):
+                def handler(icon, item):
+                    set_action(gesture, selected_action)
+
+                return handler
+
+            def make_checked_handler(selected_action: str):
+                def checked(item):
+                    return self._current_action(gesture) == selected_action
+
+                return checked
+
             return [
                 pystray.MenuItem(
                     action,
-                    lambda icon, item, g=gesture, a=action: set_action(g, a),
-                    checked=lambda item, g=gesture, a=action: self._current_action(g) == a,
+                    make_action_handler(action),
+                    checked=make_checked_handler(action),
                     radio=True,
                 )
                 for action in actions

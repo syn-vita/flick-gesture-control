@@ -12,6 +12,13 @@ def load_main_module():
         return importlib.reload(main)
 
 
+def load_main_module_with_real_pystray():
+    sys.modules.pop("main", None)
+    import main
+
+    return importlib.reload(main)
+
+
 def test_enable_rolls_back_when_detector_thread_exits_immediately():
     main = load_main_module()
     app = main.GestureApp()
@@ -36,3 +43,12 @@ def test_enable_rolls_back_when_detector_thread_exits_immediately():
     assert app._enabled is False
     assert app._detector_thread is None
     assert app._show_event.is_set() is False
+
+
+def test_build_menu_accepts_configure_gesture_actions():
+    main = load_main_module_with_real_pystray()
+    app = main.GestureApp()
+
+    menu = app._build_menu()
+
+    assert menu is not None
