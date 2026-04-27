@@ -11,6 +11,7 @@ import config
 
 logger = logging.getLogger(__name__)
 
+_WRIST = 0
 _THUMB_TIP = 4
 _THUMB_IP = 3
 _INDEX_MCP = 5
@@ -38,11 +39,13 @@ def _finger_extended(landmarks, tip_index: int, pip_index: int) -> bool:
 
 
 def _thumb_extended(landmarks) -> bool:
-    # Tip must be to the right of IP joint AND clearly above the index knuckle
+    # Tip right of IP joint, above index knuckle, AND above wrist by margin
     tip = landmarks[_THUMB_TIP]
     ip = landmarks[_THUMB_IP]
     index_mcp = landmarks[_INDEX_MCP]
-    return tip.x > ip.x and tip.y < index_mcp.y
+    wrist = landmarks[_WRIST]
+    above_wrist = tip.y < wrist.y - config.THUMB_WRIST_MARGIN
+    return tip.x > ip.x and tip.y < index_mcp.y and above_wrist
 
 
 def _pinch_distance(landmarks) -> float:
@@ -66,12 +69,13 @@ def classify_gesture(landmarks, pinch_history):
     pinky_up = _finger_extended(landmarks, _PINKY_TIP, _PINKY_PIP)
 
     fingers_up = (index_up, middle_up, ring_up, pinky_up)
+    fingers_up_count = sum(fingers_up)
 
-    if all(fingers_up) and thumb_up:
+    if fingers_up_count >= config.OPEN_PALM_MIN_FINGERS and thumb_up:
         return "OPEN_PALM", smoothed_distance
-    if not any(fingers_up) and not thumb_up:
+    if fingers_up_count == 0 and not thumb_up:
         return "CLOSED_FIST", smoothed_distance
-    if thumb_up and not any(fingers_up):
+    if thumb_up and fingers_up_count == 0:
         return "THUMBS_UP", smoothed_distance
     return "UNKNOWN", smoothed_distance
 
