@@ -50,7 +50,7 @@ def run_calibration() -> float:
         return config.PINCH_THRESHOLD
 
     samples = []
-    start_time = time.time()
+    start_time = None  # set when user presses SPACE
 
     try:
         while True:
@@ -58,9 +58,6 @@ def run_calibration() -> float:
             if not ok:
                 logger.warning("Calibration: frame read failed, skipping")
                 continue
-
-            elapsed = time.time() - start_time
-            remaining = max(0.0, config.CALIBRATION_DURATION_SECONDS - elapsed)
 
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             mp_img = _mp_image(image_format=_mp_image_format.SRGB, data=frame_rgb)
@@ -70,7 +67,21 @@ def run_calibration() -> float:
             if result.hand_landmarks:
                 landmarks = result.hand_landmarks[0]
                 _draw_hand_landmarks(frame, landmarks)
-                samples.append(_thumb_index_distance(landmarks))
+
+            if start_time is None:
+                status = "Hold open hand in frame, then press SPACE to start"
+                _draw_calibration_overlay(frame, status, 0.0)
+                cv2.imshow(_WINDOW_NAME, frame)
+                key = cv2.waitKey(config.CALIBRATION_FRAME_DELAY_MS) & 0xFF
+                if key == ord(" "):
+                    start_time = time.time()
+                continue
+
+            elapsed = time.time() - start_time
+            remaining = max(0.0, config.CALIBRATION_DURATION_SECONDS - elapsed)
+
+            if result.hand_landmarks:
+                samples.append(_thumb_index_distance(result.hand_landmarks[0]))
                 status = f"Sampling... {remaining:.1f}s remaining"
             else:
                 status = f"No hand detected — {remaining:.1f}s remaining"
