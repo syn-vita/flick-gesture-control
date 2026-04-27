@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 _THUMB_TIP = 4
 _THUMB_IP = 3
+_INDEX_MCP = 5
 _INDEX_TIP = 8
 _INDEX_PIP = 6
 _MIDDLE_TIP = 12
@@ -37,7 +38,11 @@ def _finger_extended(landmarks, tip_index: int, pip_index: int) -> bool:
 
 
 def _thumb_extended(landmarks) -> bool:
-    return landmarks[_THUMB_TIP].x > landmarks[_THUMB_IP].x
+    # Tip must be to the right of IP joint AND clearly above the index knuckle
+    tip = landmarks[_THUMB_TIP]
+    ip = landmarks[_THUMB_IP]
+    index_mcp = landmarks[_INDEX_MCP]
+    return tip.x > ip.x and tip.y < index_mcp.y
 
 
 def _pinch_distance(landmarks) -> float:
