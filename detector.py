@@ -59,11 +59,11 @@ def classify_gesture(landmarks, pinch_history):
     pinch_history.append(raw_distance)
     smoothed_distance = sum(pinch_history) / len(pinch_history)
 
-    if raw_distance < config.PINCH_THRESHOLD:
+    index_up = _finger_extended(landmarks, _INDEX_TIP, _INDEX_PIP)
+    if raw_distance < config.PINCH_THRESHOLD and index_up:
         return "PINCH", smoothed_distance
 
     thumb_up = _thumb_extended(landmarks)
-    index_up = _finger_extended(landmarks, _INDEX_TIP, _INDEX_PIP)
     middle_up = _finger_extended(landmarks, _MIDDLE_TIP, _MIDDLE_PIP)
     ring_up = _finger_extended(landmarks, _RING_TIP, _RING_PIP)
     pinky_up = _finger_extended(landmarks, _PINKY_TIP, _PINKY_PIP)
