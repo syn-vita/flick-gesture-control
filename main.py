@@ -196,6 +196,9 @@ class GestureApp:
         self._update_icon()
 
     def _open_settings(self, icon=None, item=None):
+        if self._settings_window and self._settings_window.is_open():
+            self._settings_window.show()
+            return
         settings = load_app_settings(self._app_settings_path)
         gesture_map = load_gesture_map(self._gesture_map_path)
         self._current_settings_snapshot = dict(settings)

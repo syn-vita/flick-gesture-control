@@ -1,4 +1,5 @@
 import tkinter as tk
+import threading
 from tkinter import messagebox, ttk
 
 
@@ -49,15 +50,12 @@ class SettingsWindow:
         self.app_settings = dict(app_settings)
         self.gesture_map = dict(gesture_map)
         self.on_apply = on_apply
-        self.root = tk.Toplevel()
-        self.root.title("Gesture Control Settings")
-        self.root.geometry("700x720")
-        self.root.resizable(True, True)
-        self.root.withdraw()
+        self.root = None
         self.settings_vars = {}
         self.mapping_vars = {}
         self.value_vars = {}
-        self._build()
+        self._ready = threading.Event()
+        self._thread = None
 
     def _build(self) -> None:
         container = ttk.Frame(self.root, padding=12)
@@ -165,9 +163,48 @@ class SettingsWindow:
         gesture_map_payload = self._collect_gesture_map()
         self.on_apply(settings_payload, gesture_map_payload, close_on_success)
 
-    def show(self) -> None:
+    def _build_root(self) -> None:
+        self.root = tk.Tk()
+        self.root.title("Gesture Control Settings")
+        self.root.geometry("700x720")
+        self.root.resizable(True, True)
+        self.root.protocol("WM_DELETE_WINDOW", self._destroy_root)
+        self.settings_vars = {}
+        self.mapping_vars = {}
+        self.value_vars = {}
+        self._build()
+        self._ready.set()
+        self.root.mainloop()
+        self.root = None
+
+    def _show_existing(self) -> None:
+        if self.root is None:
+            return
         self.root.deiconify()
         self.root.lift()
+        self.root.focus_force()
+
+    def _destroy_root(self) -> None:
+        if self.root is None:
+            return
+        root = self.root
+        self.root = None
+        root.destroy()
+
+    def is_open(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def show(self) -> None:
+        if self.is_open():
+            if self.root is not None:
+                self.root.after(0, self._show_existing)
+            return
+        self._ready.clear()
+        self._thread = threading.Thread(target=self._build_root, daemon=True)
+        self._thread.start()
+        self._ready.wait()
 
     def close(self) -> None:
-        self.root.destroy()
+        if self.root is None:
+            return
+        self.root.after(0, self._destroy_root)
