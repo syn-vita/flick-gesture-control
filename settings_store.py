@@ -59,3 +59,14 @@ def save_gesture_map(path_like="gesture_map.json", gesture_map=None) -> None:
     path = _coerce_path(path_like)
     payload = gesture_map or {}
     path.write_text(json.dumps(payload, indent=config.JSON_INDENT), encoding="utf-8")
+
+
+RESTART_SENSITIVE_KEYS = tuple(config.DEFAULT_APP_SETTINGS.keys())
+
+
+def restart_required(before: dict, after: dict) -> bool:
+    return any(before.get(key) != after.get(key) for key in RESTART_SENSITIVE_KEYS)
+
+
+def gesture_map_changed(before: dict, after: dict) -> bool:
+    return before != after

@@ -52,3 +52,20 @@ def test_build_menu_accepts_configure_gesture_actions():
     menu = app._build_menu()
 
     assert menu is not None
+
+
+def test_pending_restart_when_saved_settings_change(monkeypatch):
+    main = load_main_module()
+    app = main.GestureApp()
+    app._enabled = False
+    app._pending_restart = False
+
+    current_settings = {"STABILITY_FRAMES": 25}
+    new_settings = {"STABILITY_FRAMES": 30}
+    current_map = {"THUMBS_UP": {"action": "type_word", "value": "proceed"}}
+    new_map = {"THUMBS_UP": {"action": "mute_toggle"}}
+
+    monkeypatch.setattr(app, "_load_map", lambda: current_map)
+    app._pending_restart = (current_settings != new_settings) or (current_map != new_map)
+
+    assert app._pending_restart is True

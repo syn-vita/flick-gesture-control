@@ -107,3 +107,45 @@ def test_settings_keys_match_supported_defaults():
     }
 
     assert set(config.DEFAULT_APP_SETTINGS) == expected_keys
+
+
+def test_restart_required_when_detector_setting_changes():
+    from settings_store import restart_required
+
+    before = {
+        "STABILITY_FRAMES": 25,
+        "PINCH_THRESHOLD": 0.10,
+    }
+    after = {
+        "STABILITY_FRAMES": 30,
+        "PINCH_THRESHOLD": 0.10,
+    }
+
+    assert restart_required(before, after) is True
+
+
+def test_restart_required_when_mapping_changes():
+    from settings_store import gesture_map_changed
+
+    before = {
+        "THUMBS_UP": {"action": "type_word", "value": "proceed"},
+        "PINCH": {"action": "volume"},
+    }
+    after = {
+        "THUMBS_UP": {"action": "mute_toggle"},
+        "PINCH": {"action": "volume"},
+    }
+
+    assert gesture_map_changed(before, after) is True
+
+
+def test_restart_not_required_when_values_match():
+    from settings_store import restart_required
+
+    before = {
+        "STABILITY_FRAMES": 25,
+        "PINCH_THRESHOLD": 0.10,
+    }
+    after = dict(before)
+
+    assert restart_required(before, after) is False
