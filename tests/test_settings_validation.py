@@ -109,3 +109,43 @@ def test_load_gesture_map_uses_defaults_for_missing_file():
         loaded = load_gesture_map(path / "gesture_map.json")
 
         assert loaded == config.DEFAULT_GESTURE_MAP
+
+
+def test_normalize_form_values_converts_strings_to_python_types():
+    from settings_ui import normalize_form_values
+
+    raw_settings = {
+        "STABILITY_FRAMES": "25",
+        "PINCH_THRESHOLD": "0.1",
+        "PINCH_SMOOTHING_WINDOW": "5",
+        "OPEN_PALM_MIN_FINGERS": "3",
+        "THUMB_WRIST_MARGIN": "0.05",
+        "SHOW_CALIBRATION_EVERY_TIME": True,
+        "CAMERA_INDEX": "0",
+        "CAMERA_WIDTH": "1280",
+        "CAMERA_HEIGHT": "720",
+        "COOLDOWN_SECONDS": "1.5",
+        "TYPEWRITE_INTERVAL_SECONDS": "0.05",
+        "SCROLL_DELTA_SCALE": "20",
+        "RESTART_DEBOUNCE_SECONDS": "1.5",
+    }
+
+    normalized = normalize_form_values(raw_settings)
+
+    assert normalized["STABILITY_FRAMES"] == 25
+    assert normalized["PINCH_THRESHOLD"] == 0.1
+    assert normalized["CAMERA_WIDTH"] == 1280
+
+
+def test_sanitize_gesture_map_strips_unused_values():
+    from settings_ui import sanitize_gesture_map
+
+    gesture_map = {
+        "THUMBS_UP": {"action": "mute_toggle", "value": "stale"},
+        "PINCH": {"action": "volume", "value": "ignored"},
+    }
+
+    sanitized = sanitize_gesture_map(gesture_map)
+
+    assert sanitized["THUMBS_UP"] == {"action": "mute_toggle"}
+    assert sanitized["PINCH"] == {"action": "volume"}
