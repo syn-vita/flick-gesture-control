@@ -22,19 +22,26 @@ _INDEX_TIP = 8
 _WINDOW_NAME = "Calibration — Hold open hand in front of camera"
 
 
-def run_calibration() -> float:
+def _setting(runtime_settings: dict | None, key: str, default):
+    if runtime_settings is None:
+        return default
+    return runtime_settings.get(key, default)
+
+
+def run_calibration(runtime_settings: dict | None = None) -> float:
     """
     Open an OpenCV calibration window, sample thumb-index distance for
     CALIBRATION_DURATION_SECONDS, and return the average as pinch_baseline.
     Returns PINCH_THRESHOLD on failure.
     Safe to call from any thread — uses only OpenCV, no Tkinter.
     """
-    capture = cv2.VideoCapture(config.CAMERA_INDEX)
+    camera_index = _setting(runtime_settings, "CAMERA_INDEX", config.CAMERA_INDEX)
+    capture = cv2.VideoCapture(camera_index)
     if not capture.isOpened():
-        logger.error("Calibration: cannot open camera %d", config.CAMERA_INDEX)
+        logger.error("Calibration: cannot open camera %d", camera_index)
         return config.PINCH_THRESHOLD
-    capture.set(cv2.CAP_PROP_FRAME_WIDTH, config.CAMERA_WIDTH)
-    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, config.CAMERA_HEIGHT)
+    capture.set(cv2.CAP_PROP_FRAME_WIDTH, _setting(runtime_settings, "CAMERA_WIDTH", config.CAMERA_WIDTH))
+    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, _setting(runtime_settings, "CAMERA_HEIGHT", config.CAMERA_HEIGHT))
 
     try:
         options = _HandLandmarkerOptions(

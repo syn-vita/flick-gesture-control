@@ -34,17 +34,23 @@ _mp_image = mp.Image
 _mp_image_format = mp.ImageFormat
 
 
+def _setting(runtime_settings: dict | None, key: str, default):
+    if runtime_settings is None:
+        return default
+    return runtime_settings.get(key, default)
+
+
 def _finger_extended(landmarks, tip_index: int, pip_index: int) -> bool:
     return landmarks[tip_index].y < landmarks[pip_index].y
 
 
-def _thumb_extended(landmarks) -> bool:
+def _thumb_extended(landmarks, runtime_settings: dict | None = None) -> bool:
     # Tip right of IP joint, above index knuckle, AND above wrist by margin
     tip = landmarks[_THUMB_TIP]
     ip = landmarks[_THUMB_IP]
     index_mcp = landmarks[_INDEX_MCP]
     wrist = landmarks[_WRIST]
-    above_wrist = tip.y < wrist.y - config.THUMB_WRIST_MARGIN
+    above_wrist = tip.y < wrist.y - _setting(runtime_settings, "THUMB_WRIST_MARGIN", config.THUMB_WRIST_MARGIN)
     return tip.x > ip.x and tip.y < index_mcp.y and above_wrist
 
 
@@ -54,16 +60,16 @@ def _pinch_distance(landmarks) -> float:
     return math.hypot(delta_x, delta_y)
 
 
-def classify_gesture(landmarks, pinch_history):
+def classify_gesture(landmarks, pinch_history, runtime_settings: dict | None = None):
     raw_distance = _pinch_distance(landmarks)
     pinch_history.append(raw_distance)
     smoothed_distance = sum(pinch_history) / len(pinch_history)
 
     index_up = _finger_extended(landmarks, _INDEX_TIP, _INDEX_PIP)
-    if raw_distance < config.PINCH_THRESHOLD and index_up:
+    if raw_distance < _setting(runtime_settings, "PINCH_THRESHOLD", config.PINCH_THRESHOLD) and index_up:
         return "PINCH", smoothed_distance
 
-    thumb_up = _thumb_extended(landmarks)
+    thumb_up = _thumb_extended(landmarks, runtime_settings)
     middle_up = _finger_extended(landmarks, _MIDDLE_TIP, _MIDDLE_PIP)
     ring_up = _finger_extended(landmarks, _RING_TIP, _RING_PIP)
     pinky_up = _finger_extended(landmarks, _PINKY_TIP, _PINKY_PIP)
@@ -71,7 +77,7 @@ def classify_gesture(landmarks, pinch_history):
     fingers_up = (index_up, middle_up, ring_up, pinky_up)
     fingers_up_count = sum(fingers_up)
 
-    if fingers_up_count >= config.OPEN_PALM_MIN_FINGERS and thumb_up:
+    if fingers_up_count >= _setting(runtime_settings, "OPEN_PALM_MIN_FINGERS", config.OPEN_PALM_MIN_FINGERS) and thumb_up:
         return "OPEN_PALM", smoothed_distance
     if fingers_up_count == 0 and not thumb_up:
         return "CLOSED_FIST", smoothed_distance
@@ -113,6 +119,7 @@ def run_detector(
     show_event: threading.Event,
     dispatcher,
     pinch_baseline: float = None,
+    runtime_settings: dict | None = None,
 ):
     _ = pinch_baseline
 
@@ -123,16 +130,17 @@ def run_detector(
         stop_event.set()
         return
 
-    capture = cv2.VideoCapture(config.CAMERA_INDEX)
+    camera_index = _setting(runtime_settings, "CAMERA_INDEX", config.CAMERA_INDEX)
+    capture = cv2.VideoCapture(camera_index)
     if not capture.isOpened():
-        logger.error("Cannot open camera index %d", config.CAMERA_INDEX)
+        logger.error("Cannot open camera index %d", camera_index)
         stop_event.set()
         landmarker.close()
         return
-    capture.set(cv2.CAP_PROP_FRAME_WIDTH, config.CAMERA_WIDTH)
-    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, config.CAMERA_HEIGHT)
+    capture.set(cv2.CAP_PROP_FRAME_WIDTH, _setting(runtime_settings, "CAMERA_WIDTH", config.CAMERA_WIDTH))
+    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, _setting(runtime_settings, "CAMERA_HEIGHT", config.CAMERA_HEIGHT))
 
-    pinch_history = deque(maxlen=config.PINCH_SMOOTHING_WINDOW)
+    pinch_history = deque(maxlen=_setting(runtime_settings, "PINCH_SMOOTHING_WINDOW", config.PINCH_SMOOTHING_WINDOW))
     stability_counter = 0
     last_label = "UNKNOWN"
 
@@ -153,17 +161,20 @@ def run_detector(
             if result.hand_landmarks:
                 landmarks = result.hand_landmarks[0]
                 _draw_hand_landmarks(frame, landmarks)
-                label, pinch_distance = classify_gesture(landmarks, pinch_history)
+                label, pinch_distance = classify_gesture(landmarks, pinch_history, runtime_settings=runtime_settings)
 
             if label == last_label:
-                stability_counter = min(stability_counter + 1, config.STABILITY_FRAMES)
+                stability_counter = min(
+                    stability_counter + 1,
+                    _setting(runtime_settings, "STABILITY_FRAMES", config.STABILITY_FRAMES),
+                )
             else:
                 stability_counter = 0
                 last_label = label
 
             if label == "PINCH":
                 dispatcher.dispatch(label, pinch_distance)
-            elif stability_counter >= config.STABILITY_FRAMES:
+            elif stability_counter >= _setting(runtime_settings, "STABILITY_FRAMES", config.STABILITY_FRAMES):
                 dispatcher.dispatch(label, pinch_distance)
 
             if show_event.is_set():

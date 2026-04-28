@@ -27,7 +27,7 @@ def test_enable_rolls_back_when_detector_thread_exits_immediately():
         def __init__(self, *args, **kwargs):
             pass
 
-    def run_detector_failure(stop_event, show_event, dispatcher, pinch_baseline):
+    def run_detector_failure(stop_event, show_event, dispatcher, pinch_baseline, runtime_settings=None):
         stop_event.set()
 
     with patch.object(app, "_run_calibration"):

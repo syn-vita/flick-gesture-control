@@ -159,13 +159,14 @@ class GestureApp:
         from actions import ActionDispatcher
         from detector import run_detector
 
-        self._dispatcher = ActionDispatcher(GESTURE_MAP_PATH, self._pinch_baseline)
+        runtime_settings = load_app_settings(self._app_settings_path)
+        self._dispatcher = ActionDispatcher(GESTURE_MAP_PATH, self._pinch_baseline, runtime_settings=runtime_settings)
         self._stop_event.clear()
         self._show_event.set()
         self._enabled = True
         self._detector_thread = threading.Thread(
             target=run_detector,
-            args=(self._stop_event, self._show_event, self._dispatcher, self._pinch_baseline),
+            args=(self._stop_event, self._show_event, self._dispatcher, self._pinch_baseline, runtime_settings),
             daemon=True,
         )
         self._detector_thread.start()
@@ -234,9 +235,10 @@ class GestureApp:
 
         result = {"baseline": config.PINCH_THRESHOLD}
         done = threading.Event()
+        runtime_settings = load_app_settings(self._app_settings_path)
 
         def calibrate():
-            result["baseline"] = run_calibration()
+            result["baseline"] = run_calibration(runtime_settings=runtime_settings)
             done.set()
 
         threading.Thread(target=calibrate, daemon=True).start()

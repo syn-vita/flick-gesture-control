@@ -11,9 +11,15 @@ logger = logging.getLogger(__name__)
 
 
 class ActionDispatcher:
-    def __init__(self, map_path: str = "gesture_map.json", pinch_baseline: float = None):
+    def __init__(
+        self,
+        map_path: str = "gesture_map.json",
+        pinch_baseline: float = None,
+        runtime_settings: dict | None = None,
+    ):
         self.map_path = map_path
         self.pinch_baseline = pinch_baseline or config.PINCH_THRESHOLD
+        self.runtime_settings = runtime_settings or {}
         self.last_action_time = 0.0
         self.gesture_map = self._load_map()
         self._volume_interface = None
@@ -46,6 +52,9 @@ class ActionDispatcher:
         except Exception as error:
             logger.warning("pycaw unavailable: %s", error)
 
+    def _setting(self, key: str, default):
+        return self.runtime_settings.get(key, default)
+
     def dispatch(self, gesture: str, pinch_distance: float) -> None:
         entry = self.gesture_map.get(gesture, {"action": "nothing"})
         action = entry.get("action", "nothing")
@@ -55,7 +64,9 @@ class ActionDispatcher:
             return
 
         now = time.time()
-        if action != "nothing" and (now - self.last_action_time) < config.COOLDOWN_SECONDS:
+        if action != "nothing" and (now - self.last_action_time) < self._setting(
+            "COOLDOWN_SECONDS", config.COOLDOWN_SECONDS
+        ):
             return
 
         if self._dispatch_discrete(action, entry):
@@ -67,7 +78,7 @@ class ActionDispatcher:
         if action == "type_word":
             pyautogui.typewrite(
                 entry.get("value", ""),
-                interval=config.TYPEWRITE_INTERVAL_SECONDS,
+                interval=self._setting("TYPEWRITE_INTERVAL_SECONDS", config.TYPEWRITE_INTERVAL_SECONDS),
             )
             pyautogui.press("enter")
             return True
@@ -89,13 +100,14 @@ class ActionDispatcher:
         if action == "volume":
             self._set_volume(normalized)
         elif action == "scroll":
-            pyautogui.scroll(int((normalized - 0.5) * config.SCROLL_DELTA_SCALE))
+            pyautogui.scroll(int((normalized - 0.5) * self._setting("SCROLL_DELTA_SCALE", config.SCROLL_DELTA_SCALE)))
         elif action == "brightness":
             logger.warning("Brightness control not yet implemented")
 
     def _normalize_pinch(self, distance: float) -> float:
-        ratio = (distance - config.PINCH_THRESHOLD) / max(
-            self.pinch_baseline - config.PINCH_THRESHOLD,
+        pinch_threshold = self._setting("PINCH_THRESHOLD", config.PINCH_THRESHOLD)
+        ratio = (distance - pinch_threshold) / max(
+            self.pinch_baseline - pinch_threshold,
             config.PINCH_NORMALIZE_MIN_DENOMINATOR,
         )
         return max(0.0, min(1.0, ratio))

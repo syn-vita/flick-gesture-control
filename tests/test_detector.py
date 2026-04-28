@@ -38,6 +38,8 @@ def test_open_palm():
 
     landmarks = make_landmarks(
         {
+            WRIST: (0.5, 0.9),
+            INDEX_MCP: (0.5, 0.6),
             INDEX_TIP: (0.5, 0.2),
             INDEX_PIP: (0.5, 0.5),
             MIDDLE_TIP: (0.5, 0.2),
@@ -59,6 +61,8 @@ def test_closed_fist():
 
     landmarks = make_landmarks(
         {
+            WRIST: (0.5, 0.9),
+            INDEX_MCP: (0.5, 0.5),
             INDEX_TIP: (0.5, 0.8),
             INDEX_PIP: (0.5, 0.5),
             MIDDLE_TIP: (0.5, 0.8),
@@ -80,6 +84,8 @@ def test_thumbs_up():
 
     landmarks = make_landmarks(
         {
+            WRIST: (0.5, 0.9),
+            INDEX_MCP: (0.5, 0.6),
             INDEX_TIP: (0.5, 0.8),
             INDEX_PIP: (0.5, 0.5),
             MIDDLE_TIP: (0.5, 0.8),
@@ -88,7 +94,7 @@ def test_thumbs_up():
             RING_PIP: (0.5, 0.5),
             PINKY_TIP: (0.5, 0.8),
             PINKY_PIP: (0.5, 0.5),
-            THUMB_TIP: (0.9, 0.5),
+            THUMB_TIP: (0.9, 0.2),
             THUMB_IP: (0.7, 0.5),
         }
     )
@@ -101,9 +107,11 @@ def test_pinch_detected_first():
 
     landmarks = make_landmarks(
         {
+            WRIST: (0.5, 0.9),
+            INDEX_MCP: (0.5, 0.6),
             THUMB_TIP: (0.5, 0.5),
             INDEX_TIP: (0.502, 0.5),
-            INDEX_PIP: (0.5, 0.5),
+            INDEX_PIP: (0.5, 0.7),
             MIDDLE_TIP: (0.5, 0.2),
             MIDDLE_PIP: (0.5, 0.5),
             RING_TIP: (0.5, 0.2),
@@ -123,9 +131,11 @@ def test_pinch_distance_smoothed():
     history = fresh_history()
     landmarks = make_landmarks(
         {
+            WRIST: (0.5, 0.9),
+            INDEX_MCP: (0.5, 0.6),
             THUMB_TIP: (0.5, 0.5),
             INDEX_TIP: (0.502, 0.5),
-            INDEX_PIP: (0.5, 0.5),
+            INDEX_PIP: (0.5, 0.7),
             MIDDLE_TIP: (0.5, 0.8),
             MIDDLE_PIP: (0.5, 0.5),
             RING_TIP: (0.5, 0.8),
@@ -138,3 +148,59 @@ def test_pinch_distance_smoothed():
         label, distance = classify_gesture(landmarks, history)
     assert label == "PINCH"
     assert isinstance(distance, float)
+
+
+def test_classify_gesture_uses_runtime_pinch_threshold():
+    from detector import classify_gesture
+
+    history = fresh_history()
+    landmarks = make_landmarks(
+        {
+            THUMB_TIP: (0.5, 0.5),
+            INDEX_TIP: (0.61, 0.5),
+            INDEX_PIP: (0.5, 0.7),
+            MIDDLE_TIP: (0.5, 0.8),
+            MIDDLE_PIP: (0.5, 0.5),
+            RING_TIP: (0.5, 0.8),
+            RING_PIP: (0.5, 0.5),
+            PINKY_TIP: (0.5, 0.8),
+            PINKY_PIP: (0.5, 0.5),
+        }
+    )
+
+    label, _ = classify_gesture(
+        landmarks,
+        history,
+        runtime_settings={"PINCH_THRESHOLD": 0.12},
+    )
+
+    assert label == "PINCH"
+
+
+def test_classify_gesture_uses_runtime_open_palm_threshold():
+    from detector import classify_gesture
+
+    history = fresh_history()
+    landmarks = make_landmarks(
+        {
+            INDEX_TIP: (0.5, 0.2),
+            INDEX_PIP: (0.5, 0.5),
+            MIDDLE_TIP: (0.5, 0.2),
+            MIDDLE_PIP: (0.5, 0.5),
+            RING_TIP: (0.5, 0.2),
+            RING_PIP: (0.5, 0.5),
+            PINKY_TIP: (0.5, 0.8),
+            PINKY_PIP: (0.5, 0.5),
+            THUMB_TIP: (0.9, 0.2),
+            THUMB_IP: (0.7, 0.4),
+            WRIST: (0.5, 0.9),
+        }
+    )
+
+    label, _ = classify_gesture(
+        landmarks,
+        history,
+        runtime_settings={"OPEN_PALM_MIN_FINGERS": 3, "THUMB_WRIST_MARGIN": 0.01},
+    )
+
+    assert label == "OPEN_PALM"
