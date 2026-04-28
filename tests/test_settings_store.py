@@ -149,3 +149,15 @@ def test_restart_not_required_when_values_match():
     after = dict(before)
 
     assert restart_required(before, after) is False
+
+
+def test_load_gesture_map_falls_back_when_file_malformed():
+    from settings_store import load_gesture_map
+
+    with temp_dir() as path:
+        gesture_map_path = path / "gesture_map.json"
+        gesture_map_path.write_text("{oops", encoding="utf-8")
+
+        loaded = load_gesture_map(gesture_map_path)
+
+        assert loaded["PINCH"]["action"] == config.DEFAULT_GESTURE_MAP["PINCH"]["action"]
