@@ -41,7 +41,14 @@ def _setting(runtime_settings: dict | None, key: str, default):
 
 
 def _finger_extended(landmarks, tip_index: int, pip_index: int) -> bool:
-    return landmarks[tip_index].y < landmarks[pip_index].y
+    tip = landmarks[tip_index]
+    pip = landmarks[pip_index]
+    wrist = landmarks[_WRIST]
+    vertical_extended = tip.y < pip.y
+    tip_wrist_distance = math.hypot(tip.x - wrist.x, tip.y - wrist.y)
+    pip_wrist_distance = math.hypot(pip.x - wrist.x, pip.y - wrist.y)
+    radial_extended = tip_wrist_distance > pip_wrist_distance
+    return vertical_extended or radial_extended
 
 
 def _thumb_extended(landmarks, runtime_settings: dict | None = None) -> bool:
@@ -77,7 +84,10 @@ def classify_gesture(landmarks, pinch_history, runtime_settings: dict | None = N
     fingers_up = (index_up, middle_up, ring_up, pinky_up)
     fingers_up_count = sum(fingers_up)
 
-    if fingers_up_count >= _setting(runtime_settings, "OPEN_PALM_MIN_FINGERS", config.OPEN_PALM_MIN_FINGERS) and thumb_up:
+    if fingers_up_count == 4 or (
+        fingers_up_count >= _setting(runtime_settings, "OPEN_PALM_MIN_FINGERS", config.OPEN_PALM_MIN_FINGERS)
+        and thumb_up
+    ):
         return "OPEN_PALM", smoothed_distance
     if fingers_up_count == 0 and not thumb_up:
         return "CLOSED_FIST", smoothed_distance

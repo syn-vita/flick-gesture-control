@@ -204,3 +204,53 @@ def test_classify_gesture_uses_runtime_open_palm_threshold():
     )
 
     assert label == "OPEN_PALM"
+
+
+def test_pinch_is_detected_when_index_is_rotated_sideways():
+    from detector import classify_gesture
+
+    landmarks = make_landmarks(
+        {
+            WRIST: (0.2, 0.5),
+            INDEX_MCP: (0.4, 0.5),
+            INDEX_PIP: (0.55, 0.5),
+            INDEX_TIP: (0.68, 0.5),
+            THUMB_IP: (0.65, 0.62),
+            THUMB_TIP: (0.67, 0.52),
+            MIDDLE_TIP: (0.38, 0.55),
+            MIDDLE_PIP: (0.42, 0.5),
+            RING_TIP: (0.34, 0.58),
+            RING_PIP: (0.4, 0.55),
+            PINKY_TIP: (0.3, 0.6),
+            PINKY_PIP: (0.36, 0.58),
+        }
+    )
+
+    label, _ = classify_gesture(landmarks, fresh_history())
+
+    assert label == "PINCH"
+
+
+def test_open_palm_is_detected_when_hand_is_rotated():
+    from detector import classify_gesture
+
+    landmarks = make_landmarks(
+        {
+            WRIST: (0.2, 0.5),
+            INDEX_MCP: (0.35, 0.35),
+            INDEX_PIP: (0.55, 0.35),
+            INDEX_TIP: (0.8, 0.36),
+            MIDDLE_PIP: (0.58, 0.45),
+            MIDDLE_TIP: (0.84, 0.46),
+            RING_PIP: (0.58, 0.55),
+            RING_TIP: (0.84, 0.56),
+            PINKY_PIP: (0.55, 0.65),
+            PINKY_TIP: (0.78, 0.66),
+            THUMB_IP: (0.32, 0.62),
+            THUMB_TIP: (0.46, 0.76),
+        }
+    )
+
+    label, _ = classify_gesture(landmarks, fresh_history())
+
+    assert label == "OPEN_PALM"
