@@ -1,0 +1,36 @@
+import json
+import logging
+from pathlib import Path
+
+import config
+
+logger = logging.getLogger(__name__)
+
+
+def _coerce_path(path_like) -> Path:
+    return path_like if isinstance(path_like, Path) else Path(path_like)
+
+
+def load_app_settings(path_like="app_settings.json") -> dict:
+    path = _coerce_path(path_like)
+    merged = dict(config.DEFAULT_APP_SETTINGS)
+    if not path.exists():
+        return merged
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        logger.warning("app_settings.json malformed or unreadable (%s), using defaults", error)
+        return merged
+    if not isinstance(raw, dict):
+        logger.warning("app_settings.json root must be an object, using defaults")
+        return merged
+    for key in config.DEFAULT_APP_SETTINGS:
+        if key in raw:
+            merged[key] = raw[key]
+    return merged
+
+
+def save_app_settings(path_like="app_settings.json", settings=None) -> None:
+    path = _coerce_path(path_like)
+    payload = settings or {}
+    path.write_text(json.dumps(payload, indent=config.JSON_INDENT), encoding="utf-8")
