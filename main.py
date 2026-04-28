@@ -9,6 +9,16 @@ import pystray
 from PIL import Image, ImageDraw
 
 import config
+from settings_store import (
+    gesture_map_changed,
+    load_app_settings,
+    load_gesture_map,
+    restart_required,
+    save_app_settings,
+    save_gesture_map,
+)
+from settings_ui import SettingsWindow
+from settings_validation import validate_app_settings, validate_gesture_map
 
 logging.basicConfig(level=config.LOG_LEVEL)
 logger = logging.getLogger(__name__)
@@ -41,59 +51,22 @@ class GestureApp:
         self._pinch_baseline = config.PINCH_THRESHOLD
         self._debounce_timer = None
         self._tray = None
+        self._settings_window = None
+        self._gesture_map_path = GESTURE_MAP_PATH
+        self._app_settings_path = "app_settings.json"
+        self._current_settings_snapshot = load_app_settings(self._app_settings_path)
+        self._current_map_snapshot = load_gesture_map(self._gesture_map_path)
 
     def _load_map(self) -> dict:
-        try:
-            with open(GESTURE_MAP_PATH, "r", encoding="utf-8") as map_file:
-                return json.load(map_file)
-        except Exception:
-            return dict(config.DEFAULT_GESTURE_MAP)
+        return load_gesture_map(self._gesture_map_path)
 
     def _save_map(self, gesture_map: dict) -> None:
-        with open(GESTURE_MAP_PATH, "w", encoding="utf-8") as map_file:
-            json.dump(gesture_map, map_file, indent=config.JSON_INDENT)
+        save_gesture_map(self._gesture_map_path, gesture_map)
 
     def _current_action(self, gesture: str) -> str:
         return self._load_map().get(gesture, {}).get("action", "nothing")
 
     def _build_menu(self):
-        def set_action(gesture: str, action: str):
-            gesture_map = self._load_map()
-            if action == "type_word":
-                word = self._prompt_word(gesture)
-                if word is None:
-                    return
-                gesture_map[gesture] = {"action": action, "value": word}
-            else:
-                gesture_map[gesture] = {"action": action}
-            self._save_map(gesture_map)
-            self._pending_restart = True
-            self._schedule_restart_prompt()
-            self._update_icon()
-
-        def action_items(gesture: str, actions: list[str]):
-            def make_action_handler(selected_action: str):
-                def handler(icon, item):
-                    set_action(gesture, selected_action)
-
-                return handler
-
-            def make_checked_handler(selected_action: str):
-                def checked(item):
-                    return self._current_action(gesture) == selected_action
-
-                return checked
-
-            return [
-                pystray.MenuItem(
-                    action,
-                    make_action_handler(action),
-                    checked=make_checked_handler(action),
-                    radio=True,
-                )
-                for action in actions
-            ]
-
         items = [
             pystray.MenuItem(
                 "Disable" if self._enabled else "Enable",
@@ -110,15 +83,7 @@ class GestureApp:
         items.extend(
             [
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem(
-                    "Configure Gestures",
-                    pystray.Menu(
-                        pystray.MenuItem("THUMBS_UP", pystray.Menu(*action_items("THUMBS_UP", config.DISCRETE_ACTIONS))),
-                        pystray.MenuItem("CLOSED_FIST", pystray.Menu(*action_items("CLOSED_FIST", config.DISCRETE_ACTIONS))),
-                        pystray.MenuItem("OPEN_PALM", pystray.Menu(*action_items("OPEN_PALM", config.DISCRETE_ACTIONS))),
-                        pystray.MenuItem("PINCH", pystray.Menu(*action_items("PINCH", config.CONTINUOUS_ACTIONS))),
-                    ),
-                ),
+                pystray.MenuItem("Settings...", self._open_settings),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Quit", self._quit),
             ]
@@ -228,6 +193,41 @@ class GestureApp:
         else:
             self._show_event.set()
         self._update_icon()
+
+    def _open_settings(self, icon=None, item=None):
+        settings = load_app_settings(self._app_settings_path)
+        gesture_map = load_gesture_map(self._gesture_map_path)
+        self._current_settings_snapshot = dict(settings)
+        self._current_map_snapshot = dict(gesture_map)
+        self._settings_window = SettingsWindow(settings, gesture_map, self._apply_settings)
+        self._settings_window.show()
+
+    def _apply_settings(self, settings_payload: dict, gesture_map_payload: dict, close_on_success: bool) -> None:
+        settings_errors = validate_app_settings(settings_payload)
+        map_errors = validate_gesture_map(gesture_map_payload)
+        if settings_errors or map_errors:
+            message = "\n".join(
+                [f"{key}: {value}" for key, value in {**settings_errors, **map_errors}.items()]
+            )
+            messagebox.showerror("Invalid Settings", message)
+            return
+
+        save_app_settings(self._app_settings_path, settings_payload)
+        save_gesture_map(self._gesture_map_path, gesture_map_payload)
+
+        needs_restart = restart_required(self._current_settings_snapshot, settings_payload) or gesture_map_changed(
+            self._current_map_snapshot, gesture_map_payload
+        )
+        self._current_settings_snapshot = dict(settings_payload)
+        self._current_map_snapshot = dict(gesture_map_payload)
+        self._pending_restart = needs_restart
+
+        if needs_restart:
+            self._schedule_restart_prompt()
+
+        if close_on_success and self._settings_window:
+            self._settings_window.close()
+            self._settings_window = None
 
     def _run_calibration(self):
         from calibration import run_calibration

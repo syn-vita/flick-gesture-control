@@ -69,3 +69,56 @@ def test_pending_restart_when_saved_settings_change(monkeypatch):
     app._pending_restart = (current_settings != new_settings) or (current_map != new_map)
 
     assert app._pending_restart is True
+
+
+def test_open_settings_loads_current_state(monkeypatch):
+    main = load_main_module()
+    app = main.GestureApp()
+    monkeypatch.setattr(main, "load_app_settings", lambda *args, **kwargs: {"STABILITY_FRAMES": 25})
+    monkeypatch.setattr(
+        main,
+        "load_gesture_map",
+        lambda *args, **kwargs: {"THUMBS_UP": {"action": "type_word", "value": "proceed"}},
+    )
+
+    created = {}
+
+    class FakeWindow:
+        def __init__(self, settings, gesture_map, on_apply):
+            created["settings"] = settings
+            created["gesture_map"] = gesture_map
+            created["on_apply"] = on_apply
+
+        def show(self):
+            created["shown"] = True
+
+    monkeypatch.setattr(main, "SettingsWindow", FakeWindow)
+
+    app._open_settings()
+
+    assert created["settings"]["STABILITY_FRAMES"] == 25
+    assert created["gesture_map"]["THUMBS_UP"]["action"] == "type_word"
+    assert created["shown"] is True
+
+
+def test_apply_settings_sets_pending_restart_when_changes_saved(monkeypatch):
+    main = load_main_module()
+    app = main.GestureApp()
+    app._enabled = False
+    app._pending_restart = False
+    app._app_settings_path = "app_settings.json"
+    app._gesture_map_path = "gesture_map.json"
+    app._current_settings_snapshot = dict(main.config.DEFAULT_APP_SETTINGS)
+    app._current_map_snapshot = {"THUMBS_UP": {"action": "type_word", "value": "proceed"}}
+
+    monkeypatch.setattr(main, "validate_app_settings", lambda payload: {})
+    monkeypatch.setattr(main, "validate_gesture_map", lambda payload: {})
+    monkeypatch.setattr(main, "save_app_settings", lambda path, payload: None)
+    monkeypatch.setattr(main, "save_gesture_map", lambda path, payload: None)
+
+    new_settings = dict(main.config.DEFAULT_APP_SETTINGS)
+    new_settings["STABILITY_FRAMES"] = 30
+
+    app._apply_settings(new_settings, {"THUMBS_UP": {"action": "mute_toggle"}}, False)
+
+    assert app._pending_restart is True
