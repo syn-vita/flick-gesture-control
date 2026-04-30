@@ -8,6 +8,7 @@ import cv2
 import mediapipe as mp
 
 import config
+from gesture_model import load_gesture_model
 
 logger = logging.getLogger(__name__)
 
@@ -67,22 +68,71 @@ def _pinch_distance(landmarks) -> float:
     return math.hypot(delta_x, delta_y)
 
 
-def classify_gesture(landmarks, pinch_history, runtime_settings: dict | None = None):
+def _finger_states(landmarks, runtime_settings: dict | None = None) -> dict[str, object]:
+    index_up = _finger_extended(landmarks, _INDEX_TIP, _INDEX_PIP)
+    middle_up = _finger_extended(landmarks, _MIDDLE_TIP, _MIDDLE_PIP)
+    ring_up = _finger_extended(landmarks, _RING_TIP, _RING_PIP)
+    pinky_up = _finger_extended(landmarks, _PINKY_TIP, _PINKY_PIP)
+    thumb_up = _thumb_extended(landmarks, runtime_settings)
+    fingers_up = (index_up, middle_up, ring_up, pinky_up)
+    return {
+        "index_up": index_up,
+        "thumb_up": thumb_up,
+        "fingers_up_count": sum(fingers_up),
+    }
+
+
+def _validate_predicted_label(label: str, landmarks, raw_distance: float, runtime_settings: dict | None = None) -> str:
+    states = _finger_states(landmarks, runtime_settings)
+    index_up = states["index_up"]
+    thumb_up = states["thumb_up"]
+    fingers_up_count = states["fingers_up_count"]
+
+    if label not in config.GESTURE_LABELS:
+        return "UNKNOWN"
+
+    if label == "PINCH":
+        if raw_distance < _setting(runtime_settings, "PINCH_THRESHOLD", config.PINCH_THRESHOLD) and index_up:
+            return label
+        return "UNKNOWN"
+
+    if label == "OPEN_PALM":
+        if fingers_up_count == 4 or (
+            fingers_up_count >= _setting(runtime_settings, "OPEN_PALM_MIN_FINGERS", config.OPEN_PALM_MIN_FINGERS)
+            and thumb_up
+        ):
+            return label
+        return "UNKNOWN"
+
+    if label == "THUMBS_UP":
+        if thumb_up and fingers_up_count == 0:
+            return label
+        return "UNKNOWN"
+
+    if label == "CLOSED_FIST":
+        if fingers_up_count == 0 and not thumb_up:
+            return label
+        return "UNKNOWN"
+
+    return label
+
+
+def classify_gesture(landmarks, pinch_history, runtime_settings: dict | None = None, model=None):
     raw_distance = _pinch_distance(landmarks)
     pinch_history.append(raw_distance)
     smoothed_distance = sum(pinch_history) / len(pinch_history)
 
-    index_up = _finger_extended(landmarks, _INDEX_TIP, _INDEX_PIP)
+    if model is not None:
+        label, _ = model.predict_gesture(landmarks)
+        return _validate_predicted_label(label, landmarks, raw_distance, runtime_settings), smoothed_distance
+
+    states = _finger_states(landmarks, runtime_settings)
+    index_up = states["index_up"]
     if raw_distance < _setting(runtime_settings, "PINCH_THRESHOLD", config.PINCH_THRESHOLD) and index_up:
         return "PINCH", smoothed_distance
 
-    thumb_up = _thumb_extended(landmarks, runtime_settings)
-    middle_up = _finger_extended(landmarks, _MIDDLE_TIP, _MIDDLE_PIP)
-    ring_up = _finger_extended(landmarks, _RING_TIP, _RING_PIP)
-    pinky_up = _finger_extended(landmarks, _PINKY_TIP, _PINKY_PIP)
-
-    fingers_up = (index_up, middle_up, ring_up, pinky_up)
-    fingers_up_count = sum(fingers_up)
+    thumb_up = states["thumb_up"]
+    fingers_up_count = states["fingers_up_count"]
 
     if fingers_up_count == 4 or (
         fingers_up_count >= _setting(runtime_settings, "OPEN_PALM_MIN_FINGERS", config.OPEN_PALM_MIN_FINGERS)
@@ -140,6 +190,14 @@ def run_detector(
         stop_event.set()
         return
 
+    try:
+        classifier = load_gesture_model()
+    except Exception as e:
+        logger.error("Failed to load gesture model: %s", e)
+        stop_event.set()
+        landmarker.close()
+        return
+
     camera_index = _setting(runtime_settings, "CAMERA_INDEX", config.CAMERA_INDEX)
     capture = cv2.VideoCapture(camera_index)
     if not capture.isOpened():
@@ -151,6 +209,7 @@ def run_detector(
     capture.set(cv2.CAP_PROP_FRAME_HEIGHT, _setting(runtime_settings, "CAMERA_HEIGHT", config.CAMERA_HEIGHT))
 
     pinch_history = deque(maxlen=_setting(runtime_settings, "PINCH_SMOOTHING_WINDOW", config.PINCH_SMOOTHING_WINDOW))
+    stability_threshold = _setting(runtime_settings, "STABILITY_FRAMES", config.STABILITY_FRAMES)
     stability_counter = 0
     last_label = "UNKNOWN"
 
@@ -171,12 +230,17 @@ def run_detector(
             if result.hand_landmarks:
                 landmarks = result.hand_landmarks[0]
                 _draw_hand_landmarks(frame, landmarks)
-                label, pinch_distance = classify_gesture(landmarks, pinch_history, runtime_settings=runtime_settings)
+                label, pinch_distance = classify_gesture(
+                    landmarks,
+                    pinch_history,
+                    runtime_settings=runtime_settings,
+                    model=classifier,
+                )
 
             if label == last_label:
                 stability_counter = min(
                     stability_counter + 1,
-                    _setting(runtime_settings, "STABILITY_FRAMES", config.STABILITY_FRAMES),
+                    stability_threshold,
                 )
             else:
                 stability_counter = 0
@@ -184,11 +248,11 @@ def run_detector(
 
             if label == "PINCH":
                 dispatcher.dispatch(label, pinch_distance)
-            elif stability_counter >= _setting(runtime_settings, "STABILITY_FRAMES", config.STABILITY_FRAMES):
+            elif stability_counter >= stability_threshold:
                 dispatcher.dispatch(label, pinch_distance)
 
             if show_event.is_set():
-                _draw_overlay(frame, label, stability_counter, dispatcher)
+                _draw_overlay(frame, label, stability_counter, dispatcher, stability_threshold=stability_threshold)
                 cv2.imshow(config.DETECTOR_WINDOW_NAME, frame)
                 key = cv2.waitKey(config.DETECTOR_FRAME_DELAY_MS) & 0xFF
                 if key in (ord("q"), ord("Q")):
@@ -203,7 +267,13 @@ def run_detector(
         logger.debug("Detector loop stopped")
 
 
-def _draw_overlay(frame, label: str, stability_counter: int, dispatcher) -> None:
+def _draw_overlay(
+    frame,
+    label: str,
+    stability_counter: int,
+    dispatcher,
+    stability_threshold: int = config.STABILITY_FRAMES,
+) -> None:
     height, width = frame.shape[:2]
     panel_x = config.OVERLAY_PANEL_PADDING
     panel_y = config.OVERLAY_PANEL_PADDING
@@ -236,7 +306,7 @@ def _draw_overlay(frame, label: str, stability_counter: int, dispatcher) -> None
     )
 
     if label != "PINCH":
-        stability_text = f"Stability: {stability_counter}/{config.STABILITY_FRAMES}"
+        stability_text = f"Stability: {stability_counter}/{stability_threshold}"
         (stability_width, _), _ = cv2.getTextSize(
             stability_text,
             cv2.FONT_HERSHEY_SIMPLEX,
