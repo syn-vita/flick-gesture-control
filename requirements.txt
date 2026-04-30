@@ -6,3 +6,5 @@ comtypes
 numpy
 pystray
 Pillow
+scikit-learn
+joblib
