@@ -3,6 +3,7 @@ import shutil
 import uuid
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 
 import joblib
 import pytest
@@ -84,6 +85,24 @@ def make_sample(label: str) -> dict[str, object]:
     return {"label": label, "landmarks": landmarks}
 
 
+def jitter_sample(sample: dict[str, object], scale: float) -> dict[str, object]:
+    landmarks = []
+    for index, point in enumerate(sample["landmarks"]):
+        landmarks.append(
+            {
+                "x": point["x"] + ((index % 3) - 1) * scale,
+                "y": point["y"] + (((index + 1) % 3) - 1) * scale,
+                "z": point["z"],
+            }
+        )
+
+    return {"label": sample["label"], "landmarks": landmarks}
+
+
+def to_runtime_landmarks(sample: dict[str, object]):
+    return [SimpleNamespace(**point) for point in sample["landmarks"]]
+
+
 def test_train_and_save_artifacts_creates_model_and_metadata():
     from train_gesture_model import save_artifacts, train_classifier
 
@@ -110,14 +129,12 @@ def test_train_and_save_artifacts_creates_model_and_metadata():
         metadata = json.loads(meta_path.read_text(encoding="utf-8"))
 
         assert isinstance(loaded_estimator, RandomForestClassifier)
-        assert metadata == {
-            "model_type": "RandomForestClassifier",
-            "label_order": labels,
-            "feature_version": FEATURE_VERSION,
-            "confidence_threshold": config.GESTURE_MODEL_CONFIDENCE_THRESHOLD,
-            "joblib_version": version("joblib"),
-            "sklearn_version": version("scikit-learn"),
-        }
+        assert metadata["model_type"] == "RandomForestClassifier"
+        assert metadata["label_order"] == labels
+        assert metadata["feature_version"] == FEATURE_VERSION
+        assert metadata["confidence_threshold"] == config.GESTURE_MODEL_CONFIDENCE_THRESHOLD
+        assert metadata["joblib_version"] == version("joblib")
+        assert metadata["sklearn_version"] == version("scikit-learn")
         assert labels == list(loaded_estimator.classes_)
 
         from gesture_model import load_gesture_model
@@ -125,6 +142,41 @@ def test_train_and_save_artifacts_creates_model_and_metadata():
         model = load_gesture_model(model_path, meta_path)
         assert model.label_order == labels
         assert model.confidence_threshold == config.GESTURE_MODEL_CONFIDENCE_THRESHOLD
+    finally:
+        shutil.rmtree(temp_dir)
+
+
+def test_train_save_load_and_predict_round_trip_with_real_landmarks():
+    from gesture_model import load_gesture_model
+    from train_gesture_model import save_artifacts, train_classifier
+
+    samples = []
+    for label in config.GESTURE_LABELS:
+        base_sample = make_sample(label)
+        samples.extend(
+            [
+                base_sample,
+                jitter_sample(base_sample, 0.003),
+                jitter_sample(base_sample, -0.003),
+                jitter_sample(base_sample, 0.006),
+            ]
+        )
+
+    temp_dir = make_temp_dir()
+    try:
+        model_path = temp_dir / "gesture_model.pkl"
+        meta_path = temp_dir / "gesture_model_meta.json"
+        runtime_sample = jitter_sample(make_sample("THUMBS_UP"), 0.009)
+
+        estimator, labels = train_classifier(samples)
+        save_artifacts(estimator, labels, model_path, meta_path)
+
+        model = load_gesture_model(model_path, meta_path)
+        predicted_label, confidence = model.predict_gesture(to_runtime_landmarks(runtime_sample))
+
+        assert predicted_label == "THUMBS_UP"
+        assert predicted_label in config.GESTURE_LABELS
+        assert config.GESTURE_MODEL_CONFIDENCE_THRESHOLD <= confidence <= 1.0
     finally:
         shutil.rmtree(temp_dir)
 
